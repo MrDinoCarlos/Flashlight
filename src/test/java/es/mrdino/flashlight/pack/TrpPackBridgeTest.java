@@ -57,6 +57,7 @@ class TrpPackBridgeTest {
                 assertTrue(overlay.containsKey("assets/flashlight/items/flashlight_on.json"));
                 assertTrue(overlay.containsKey("assets/minecraft/post_effect/entity_outline.json"));
                 assertTrue(overlay.containsKey("assets/flashlight/items/beam/entity_control.json"));
+                assertFalse(Files.exists(directory.resolve("Nexo/pack/external_packs/"+NexoPackInstaller.PACK_NAME)));
                 assertFalse(Files.exists(directory.resolve("Nexo/pack/template_packs/"+NexoPackInstaller.PACK_NAME)));
                 Player player=mock(Player.class); packs.request(player,true); verifyNoInteractions(player);
                 packs.request(player,false); verify(trp).resendResourcePack(plugin,player); verifyNoInteractions(player);

@@ -1,4 +1,4 @@
-FLASHLIGHT 1.8.7 — COMPLETE WIKI REFERENCE
+FLASHLIGHT 2.0.0 — COMPLETE WIKI REFERENCE
 Minecraft Java / Paper — MrDino
 Edition: 14 November 2026
 Format: plain text, UTF-8
@@ -42,7 +42,7 @@ CONTENTS
  15. Flicker and electrical faults
  16. Battery, sound, and recipe settings
  17. Resource pack delivery and HTTP hosting
- 18. Nexo, TRP Server Edition, and StrobeLights
+ 18. R-PACK Merger, Nexo, TRP Server Edition, and StrobeLights
  19. Startup, ticks, reload, and shutdown
  20. Persistent item data
  21. Server beam calculation and collision caching
@@ -482,7 +482,6 @@ resource-pack:
   config-version: 2
   nexo:
     enabled: true
-    integration: AUTO
     auto-rebuild: true
   url: ''
   sha1: ''
@@ -857,7 +856,7 @@ and immutable caching tied to its content hash. Two daemon worker threads
 serve the pack. The content-addressed URL changes when the bytes change.
 
 An explicit external URL takes priority over the built-in host for
-standalone requests. Nexo/TRP provider selection takes precedence over
+standalone requests. TRP, R-PACK Merger, and Nexo take precedence over
 standalone delivery. The plugin avoids starting competing delivery when
 an integration owns the shared pack.
 
@@ -867,34 +866,39 @@ a URL, download it from a machine on the same network as the client and
 check that it contains a ZIP rather than an HTML error page.
 
 
-18. NEXO, TRP SERVER EDITION, AND STROBELIGHTS
+18. R-PACK MERGER, NEXO, TRP SERVER EDITION, AND STROBELIGHTS
 
 These are optional integrations. FlashLight works standalone. A supported
 FlashLight server branch does not make an old external plugin's shader
 compatible with a newer Minecraft renderer.
+
+R-PACK MERGER
+
+FlashLight detects the enabled Paper plugin R-PACKMerger by default and
+exports the selected renderer ZIP to R-PACKMerger/resourcepacks/FlashLight-Managed.zip.
+R-PACK Merger publishes it with its normal startup build and delivers it at
+login. Restart the server after changing which provider FlashLight uses or
+changing settings that affect the ZIP. /flashlight pack prompts the player
+to reconnect for delivery.
+
+FlashLight selects TRP first, then R-PACK Merger, then Nexo. Set
+resource-pack.rpack.enabled to false to skip the R-PACK Merger integration.
 
 NEXO SETTINGS
 
 resource-pack.nexo.enabled — default true
   Detects a supported enabled Nexo provider.
 
-resource-pack.nexo.integration — default AUTO
-  AUTO chooses MultiPack on supported Nexo 1.27+ installations and merged
-  external packs on older versions. MULTIPACK explicitly requires the
-  newer mechanism. MERGED explicitly uses external_packs.
-
 resource-pack.nexo.auto-rebuild — default true
-  Requests a rebuild when managed ZIP content or registration changes.
-  It does not repeatedly rebuild an unchanged pack every tick.
+  Requests a rebuild when the external ZIP changes or a legacy template
+  is migrated. Disable it to run /nexo reload pack manually after changes.
 
-For MultiPack, the ZIP is installed under Nexo/pack/template_packs and a
-template is registered in multipack.yml. New registrations default to
-required/default. Existing administrator values, including required:
-false and default: false, are preserved rather than overridden.
-
-Merged mode installs Nexo/pack/external_packs/FlashLight-ResourcePack.zip.
-Managed files are validated before writing, and first backups are kept.
-The integration avoids registering the same pack in both managed folders.
+FlashLight installs Nexo/pack/external_packs/FlashLight-ResourcePack.zip
+for Nexo to merge into the shared pack. The installer migrates the legacy
+FlashLight ZIP from template_packs and removes the FlashLight template
+entry from multipack.yml. FlashLight ignores the retired integration option
+in older configurations. FlashLight validates the ZIP, replaces managed
+files atomically, and removes its old ZIP backups from Nexo's import folders.
 
 Installation waits for Nexo's initial generation. File work occurs off
 the main thread; rebuild commands return to the main thread. Pending
@@ -1641,7 +1645,7 @@ pack/
     Native profile resolution and glare sprite customization.
 
   NexoPackBridge / NexoPackInstaller
-    Nexo handoff, managed registration, backups, and rebuild coordination.
+    Nexo handoff, managed registration, and rebuild coordination.
 
   TrpPackBridge / StrobePackSupport / ShaderComposer
     Compatible host overlay registration and shader composition.
@@ -1882,8 +1886,8 @@ Minecraft Java 26.2 release:
 Minecraft Java 26.3 release:
   https://www.minecraft.net/en-us/article/minecraft-java-edition-26-3
 
-Nexo MultiPack integration reference:
-  https://docs.nexomc.com/configuration/resourcepack/multipack-feature
+Nexo resource pack imports
+  https://docs.nexomc.com/configuration/resourcepack#importing
 
 Exact-version rendering fixtures record their source client URL and SHA-1
 in src/test/resources/compat/versions/<version>/source.txt. They are test
@@ -2130,3 +2134,13 @@ not spam the chat. Reloading FlashLight preserves both cooldowns. A restart
 starts a new notice session. If a compatible update remains available after
 24 hours, notices can repeat. Regular players are not notified. The plugin
 never downloads or installs a new JAR automatically.
+
+
+2.0.0 — PAPER 26.4 / 26.4.1
+
+Install FlashLight-2.0.0-26.4.X.jar on Paper 26.4 or 26.4.1 with Java 25.
+Both versions use resource format 104.0 and identical native shader assets.
+The embedded pack uses the native screentriangle post-effect schema and OIT
+includes. Redistribute the new resource pack after upgrading. Other server
+branches also receive version 2.0.0 JARs in build/libs. Later 26.4 patches
+require validation before they can pass the native-version startup check.

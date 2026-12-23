@@ -67,7 +67,7 @@ public final class FlashlightService {
         lastToggle.put(player.getUniqueId(), tick);
         ItemStack item = hand == EquipmentSlot.HAND ? player.getInventory().getItemInMainHand()
                 : player.getInventory().getItemInOffHand();
-        if (!items.isFlashlight(item)) return;
+        if (!items.isFlashlight(item) || !items.mayUse(player, item)) return;
         boolean turnOn = !items.enabled(item);
         stop(player);
         // Exactly one active flashlight per player, including the offhand.
@@ -92,7 +92,7 @@ public final class FlashlightService {
 
     public boolean recharge(Player player, boolean free) {
         Held held = held(player);
-        if (held == null) {
+        if (held == null || !items.mayUse(player, held.item())) {
             return false;
         }
         if (!free && !plugin.settings().batteryEnabled()) {
@@ -181,7 +181,7 @@ public final class FlashlightService {
 
     private boolean canRun(Player player, Held selected) {
         FlashlightSettings settings = plugin.settings();
-        return player.hasPermission("flashlight.use") && !player.isDead()
+        return player.hasPermission("flashlight.use") && items.mayUse(player, selected.item()) && !player.isDead()
                 && player.getGameMode() != GameMode.SPECTATOR
                 && !settings.disabledWorlds().contains(player.getWorld().getName())
                 && (!settings.batteryEnabled() || items.charge(selected.item()) > 1.0e-9);
@@ -228,9 +228,7 @@ public final class FlashlightService {
         for (Player player : Bukkit.getOnlinePlayers()) {
             updateOverride(player);
             Held held = held(player);
-            if (held == null || !items.enabled(held.item()) || !player.hasPermission("flashlight.use")
-                    || player.isDead() || player.getGameMode() == GameMode.SPECTATOR
-                    || settings.disabledWorlds().contains(player.getWorld().getName())) {
+            if (held == null || !items.enabled(held.item()) || !canRun(player, held)) {
                 stop(player);
                 continue;
             }

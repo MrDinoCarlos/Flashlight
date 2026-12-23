@@ -6,7 +6,9 @@ FlashLight combines a visible beam with light on walls, floors, players, and mob
 
 The server controls the item and its optical data. A standard resource pack draws the light over Minecraft's existing scene, preserving textures and animations. The main renderer uses no particles or LIGHT blocks and requires no client mod or separate shaderpack.
 
-**Current release: 1.8.7.** Paper 1.21.4–1.21.11, 26.1–26.1.2, 26.2, and 26.3. All documentation, configuration comments, and player messages are in English.
+**Current release: 2.0.0.** Paper 1.21.4–1.21.11, 26.1–26.1.2, 26.2, 26.3, 26.4, and 26.4.1. All documentation, configuration comments, and player messages are in English.
+
+**2.0.0 compatibility:** adds a shared `26.4.X` distribution for Paper 26.4 and 26.4.1, with resource format 104 and shaders generated from the official 26.4 client. Both patch versions have identical shader and post-effect assets.
 
 **1.8.6 surface stability:** removes premature alpha rounding that made capped surface colours alternate between adjacent RGB values as incident or ambient light changed. Both renderers now normalize capped colours with continuous opacity while retaining the previous encoding at softer edges. Temporal GPU checks cover fast/compatible variants, all 13 native profiles and 26.3 zero-to-one depth. The fast lighting/shadow kernel, pass graph, textures and models are retained. The earlier local-air scan correction remains included.
 
@@ -24,17 +26,17 @@ The asynchronous Modrinth checker announces newer stable Paper releases for the 
 
 The [complete English wiki document](docs/FlashLight-Wiki-EN.txt) explains installation, every setting, commands, multiplayer behavior, item data, rendering, performance, integrations, troubleshooting, and development. It is a plain UTF-8 text file that can be downloaded or split into wiki pages.
 
-The [verification report](docs/FlashLight-Verification-1.8.6.txt) records the checks performed on the release and their limits.
+The [2.0.0 compatibility report](docs/FlashLight-Verification-2.0.0.txt) records the Paper 26.4/26.4.1 checks. The [earlier verification report](docs/FlashLight-Verification-1.8.6.txt) records the checks performed on the release and their limits.
 
 | Start here | What you will find |
 | --- | --- |
-| [Downloads](#downloads-and-versions) | Four server branches and their Java requirements |
+| [Downloads](#downloads-and-versions) | Five server branches and their Java requirements |
 | [Installation](#installation) | First setup and resource pack delivery |
 | [Player guide](#using-the-flashlight) | Controls, batteries, and recipes |
 | [Multiplayer](#shared-light-shadows-and-glare) | Sharing, shadows, camera tracking, and glare |
 | [Commands](#commands) | Selectors, durations, and scripted effects |
 | [Configuration](#configuration) | Main settings and safe reload behavior |
-| [Pack providers](#resource-pack-providers) | Standalone hosting, Nexo, TRP, and StrobeLights |
+| [Pack providers](#resource-pack-providers) | Standalone hosting, R-PACK Merger, Nexo, TRP, and StrobeLights |
 | [Development](#building-and-verification) | Build commands and reproducible checks |
 
 ## Features
@@ -51,14 +53,15 @@ The [verification report](docs/FlashLight-Verification-1.8.6.txt) records the ch
 
 ## Downloads and versions
 
-Download the [complete release ZIP](build/releases/FlashLight-1.8.7-complete.zip) for all four plugin JARs, their resource packs, the default configuration, and English documentation. Install **one** JAR on a server. Choose its branch from the running **Paper server version**, rather than the client version. Paper 1.21.4 requires the `1.21.X` JAR; Paper 26.3 requires `26.3.X`.
+The plugin JARs are generated in [build/libs](build/libs). Install **one** JAR on a server. Choose its branch from the running **Paper server version**. Paper 1.21.4 requires `1.21.X`; both Paper 26.4 and 26.4.1 use `26.4.X`.
 
 | Plugin file | Supported native server versions | Server Java |
 | --- | --- | --- |
-| [FlashLight-1.8.7-1.21.X.jar](build/libs/FlashLight-1.8.7-1.21.X.jar) | 1.21.4, .5, .6, .7, .8, .9, .10, .11 | 21 |
-| [FlashLight-1.8.7-26.1.X.jar](build/libs/FlashLight-1.8.7-26.1.X.jar) | 26.1, 26.1.1, 26.1.2 | 25 |
-| [FlashLight-1.8.7-26.2.X.jar](build/libs/FlashLight-1.8.7-26.2.X.jar) | 26.2 | 25 |
-| [FlashLight-1.8.7-26.3.X.jar](build/libs/FlashLight-1.8.7-26.3.X.jar) | 26.3 | 25 |
+| [FlashLight-2.0.0-1.21.X.jar](build/libs/FlashLight-2.0.0-1.21.X.jar) | 1.21.4, .5, .6, .7, .8, .9, .10, .11 | 21 |
+| [FlashLight-2.0.0-26.1.X.jar](build/libs/FlashLight-2.0.0-26.1.X.jar) | 26.1, 26.1.1, 26.1.2 | 25 |
+| [FlashLight-2.0.0-26.2.X.jar](build/libs/FlashLight-2.0.0-26.2.X.jar) | 26.2 | 25 |
+| [FlashLight-2.0.0-26.3.X.jar](build/libs/FlashLight-2.0.0-26.3.X.jar) | 26.3 | 25 |
+| [FlashLight-2.0.0-26.4.X.jar](build/libs/FlashLight-2.0.0-26.4.X.jar) | 26.4, 26.4.1 | 25 |
 
 The `X` identifies a release family. Future patches and snapshots require validation; the plugin checks its supported native versions during startup. This release starts at **1.21.4**, not earlier 1.21 releases. Protocol translation does not automatically select a different renderer for each client.
 
@@ -67,7 +70,7 @@ Each JAR embeds its matching pack. Separate ZIPs are available in [build/distrib
 ## Installation
 
 1. Stop Paper, select the JAR for its Minecraft branch, and place it in `plugins`. Remove the previous FlashLight JAR and restart.
-2. Pack delivery starts automatically. Supported Nexo/TRP installations manage the shared pack; otherwise FlashLight hosts its bundled ZIP on TCP port 8192 and sends it on join. Make that HTTP port reachable by clients.
+2. Pack delivery starts automatically. Supported TRP, R-PACK Merger, and Nexo installations manage the shared pack. With standalone delivery, FlashLight hosts the ZIP on TCP port 8192 and sends it on join. Make that HTTP port reachable by clients.
 3. Accept the resource pack in the client. Run `/flashlight give`, hold the flashlight, and right-click.
 4. Test against a wall, in both hands, in F5, and with a second player.
 
@@ -183,7 +186,8 @@ Update checks use [MrDino's official Modrinth project](https://modrinth.com/plug
 ## Resource pack providers
 
 - **Standalone:** the built-in HTTP host and join delivery are enabled by default. Use a direct ZIP URL and SHA-1 or override the public HTTP base when needed. `/flashlight pack` requests the active pack; `/flashlight pack export` shows its local path. Both fast and compatible ZIPs are exported in `plugins/FlashLight/`. With external hosting, set `resource-pack.compatibility-url` to the compatible ZIP to enable selection/retry. `resource-pack.renderer: FAST` disables automatic retries; `AUTO` is the default.
-- **Nexo:** `AUTO` uses a MultiPack template on supported Nexo 1.27+ installations and `external_packs` on older versions. Nexo hosts and sends the shared pack. Existing administrator choices in `multipack.yml` are preserved. See [Nexo's MultiPack documentation](https://docs.nexomc.com/configuration/resourcepack/multipack-feature).
+- **R-PACK Merger:** FlashLight automatically exports its selected ZIP to `plugins/R-PACKMerger/resourcepacks/FlashLight-Managed.zip`. R-PACK Merger publishes it during startup and controls delivery on join. Restart after changing settings that affect the ZIP or switching providers. FlashLight selects TRP first, then R-PACK Merger, then Nexo. Set `resource-pack.rpack.enabled` to `false` to skip this integration.
+- **Nexo:** FlashLight installs its ZIP in `plugins/Nexo/pack/external_packs/`. Nexo merges it into the shared pack and handles hosting and delivery. FlashLight migrates its own legacy MultiPack registration automatically. [Nexo resource pack imports](https://docs.nexomc.com/configuration/resourcepack#importing).
 - **TRP Server Edition:** its overlay API combines the flashlight branch with the host renderer, retaining the host's rendering path and pack provider.
 - **StrobeLights:** matching native resources can be composed into the flashlight pack while retaining Strobe's marker renderer. Legacy integrations have regression fixtures; every external plugin still needs a renderer compatible with the server version in use.
 

@@ -17,11 +17,13 @@ def uniform(name,kind,count,values): return {'name':name,'type':kind,'count':cou
 def generate(pack=None):
     for name,code in [('entity_control',11),('entity_control_right',12),('entity_control_left',13),('shadow_control',14)]:
         write(f'assets/flashlight/items/beam/{name}.json',{'model':{'type':'minecraft:model','model':f'flashlight:beam/{name}'}})
-        write(f'assets/flashlight/models/beam/{name}.json',{'ambientocclusion':False,'textures':{'particle':f'flashlight:item/beam/{name}','control':f'flashlight:item/beam/{name}'},'elements':[{'from':[0,0,8],'to':[16,16,8],'faces':{'south':{'uv':[0,0,16,16],'texture':'#control'}}}]})
+        # Inset the UVs so bilinear filtering cannot mix the marker with other atlas sprites.
+        write(f'assets/flashlight/models/beam/{name}.json',{'ambientocclusion':False,'textures':{'particle':f'flashlight:item/beam/{name}','control':f'flashlight:item/beam/{name}'},'elements':[{'from':[0,0,8],'to':[16,16,8],'faces':{'south':{'uv':[1,1,15,15],'texture':'#control'}}}]})
         image=PACK/f'assets/flashlight/textures/item/beam/{name}.png'; image.parent.mkdir(parents=True,exist_ok=True)
-        pixels=Image.new('RGBA',(16,16),(code,49,197,100))
+        # Keep RGB data through PNG optimization, with alpha below the ordinary item cutout.
+        pixels=Image.new('RGBA',(16,16),(code,49,197,1))
         for y in range(4,12):
-            for x in range(4,12): pixels.putpixel((x,y),(166,12,0,255))
+            for x in range(4,12): pixels.putpixel((x,y),(166,12,0,1))
         pixels.save(image)
     write('assets/minecraft/shaders/core/rendertype_outline.json',{'vertex':'minecraft:core/rendertype_outline','fragment':'minecraft:core/rendertype_outline','samplers':[{'name':'Sampler0'}],
       'uniforms':[uniform('ModelViewMat','matrix4x4',16,IDENTITY),uniform('ProjMat','matrix4x4',16,IDENTITY),uniform('ColorModulator','float',4,[1,1,1,1]),uniform('ScreenSize','float',2,[1,1])]})

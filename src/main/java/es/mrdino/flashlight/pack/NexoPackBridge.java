@@ -9,12 +9,11 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
 
-/** Reflection-only optional bridge, following TRP's Nexo external-pack/MultiPack ownership. */
+/** Installs the FlashLight input and lets Nexo generate and deliver its shared pack. */
 final class NexoPackBridge implements AutoCloseable {
     private final FlashlightPlugin plugin;
     private final Plugin nexo;
     private final Path pack;
-    private final String mode;
     private final boolean autoRebuild;
     private final Object installation=new Object();
     private volatile boolean closed;
@@ -22,7 +21,6 @@ final class NexoPackBridge implements AutoCloseable {
 
     NexoPackBridge(FlashlightPlugin plugin,Plugin nexo,Path pack) {
         this.plugin=plugin; this.nexo=nexo; this.pack=pack;
-        mode=plugin.getConfig().getString("resource-pack.nexo.integration","AUTO");
         autoRebuild=plugin.getConfig().getBoolean("resource-pack.nexo.auto-rebuild",true);
     }
 
@@ -49,10 +47,10 @@ final class NexoPackBridge implements AutoCloseable {
                 // A plugin reload must finish/cancel the old handoff before exporting the next ZIP.
                 synchronized(installation) {
                     if(!alive()) return;
-                    result=NexoPackInstaller.install(nexo.getDataFolder().toPath(),nexo.getPluginMeta().getVersion(),mode,Files.readAllBytes(pack));
+                    result=NexoPackInstaller.install(nexo.getDataFolder().toPath(),Files.readAllBytes(pack));
                 }
                 plugin.getLogger().info("Nexo: FlashLight pack installed at "+result.file());
-                if(result.changed() && autoRebuild) main(()->rebuild(result.multipack()));
+                if(result.changed() && autoRebuild) main(this::rebuild);
             } catch(Exception failure) {
                 plugin.getLogger().log(Level.SEVERE,"Nexo pack integration failed; FlashLight remains enabled and will not send a competing pack.",failure);
             }
@@ -76,14 +74,12 @@ final class NexoPackBridge implements AutoCloseable {
             return result instanceof CompletableFuture<?> future ? future : null;
         } catch(ReflectiveOperationException | LinkageError ignored) { return null; }
     }
-    private void rebuild(boolean multipack) {
+    private void rebuild() {
         if(!alive()) return;
         CompletableFuture<?> future=generationFuture();
-        if(future!=null && !future.isDone()) { future.whenComplete((ignored,failure)->main(()->rebuild(multipack))); return; }
-        if(!multipack) {
-            try { Object generator=generator(); generator.getClass().getMethod("regeneratePack").invoke(generator); return; }
-            catch(ReflectiveOperationException | LinkageError ignored) { /* Supported console fallback. */ }
-        }
+        if(future!=null && !future.isDone()) { future.whenComplete((ignored,failure)->main(this::rebuild)); return; }
+        try { Object generator=generator(); generator.getClass().getMethod("regeneratePack").invoke(generator); return; }
+        catch(ReflectiveOperationException | LinkageError ignored) { /* Supported console fallback. */ }
         try {
             if(!plugin.getServer().dispatchCommand(plugin.getServer().getConsoleSender(),"nexo reload pack"))
                 plugin.getLogger().warning("Nexo did not accept 'nexo reload pack'; the installed FlashLight input was preserved.");

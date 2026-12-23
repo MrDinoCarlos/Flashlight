@@ -75,6 +75,7 @@ layout(location = 24) flat out vec3 nfLightBeamDirection;
 layout(location = 25) flat out float flashlightRange;
 layout(location = 26) flat out vec2 flashlightPatchOptics;
 #include <flashlight:beam_proxy.glsl>
+#include <flashlight:control_marker.glsl>
 const float NF_MARKER_PADDING = 0.125;
 const float NF_MARKER_SPAN = 0.75;
 
@@ -184,8 +185,7 @@ void flashlightVertex() {
     float carrierState = mod(markerState, 4.0);
     float surfaceFace = 0.0;
     flashlightRange = 4.0 + floor(markerState / 4.0);
-    bool isControl = worldProjection && markerBytes.r>=11.0 && markerBytes.r<=14.0
-        && all(lessThan(abs(round(marker.gba*255.0)-vec3(49,197,100)),vec3(.5)));
+    bool isControl = worldProjection && flControlTexel(marker);
     nfMarkerFlag = isControl ? 5.0 : (isBeam ? 1.0 : (isImpact ? 2.0 : (isPatch ? (hyperbola ? 4.0 : 3.0) : 0.0)));
     nfOpenAir = isBeam && mod(carrierState, 2.0) > 0.5 ? 1.0 : 0.0;
     flashlightInward=isBeam && carrierState>1.5 ? 1.0 : 0.0;

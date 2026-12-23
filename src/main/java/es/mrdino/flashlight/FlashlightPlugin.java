@@ -109,6 +109,13 @@ public class FlashlightPlugin extends JavaPlugin {
     }
 
     public FlashlightSettings settings() { return settings; }
+    /** Registers an existing equipment item with the native controls, battery and beam. */
+    public void registerExternalFlashlights(org.bukkit.plugin.Plugin owner,
+            java.util.function.Predicate<org.bukkit.inventory.ItemStack> matches,
+            java.util.function.BiPredicate<org.bukkit.entity.Player, org.bukkit.inventory.ItemStack> allowed) {
+        items.registerExternal(owner, matches, allowed);
+    }
+
     public FlashlightItems items() { return items; }
     public FlashlightService service() { return service; }
     public LightEngine lights() { return lights; }

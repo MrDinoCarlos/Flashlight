@@ -10,13 +10,19 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.Plugin;
+import org.bukkit.entity.Player;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.Objects;
+import java.util.function.BiPredicate;
+import java.util.function.Predicate;
 
 public final class FlashlightItems {
     private final NamespacedKey kindKey, idKey, chargeKey, enabledKey;
+    private final Map<String, External> external = new LinkedHashMap<>();
 
     public FlashlightItems(Plugin plugin) {
         kindKey = new NamespacedKey(plugin, "kind");
@@ -47,8 +53,25 @@ public final class FlashlightItems {
         return item;
     }
 
-    public boolean isFlashlight(ItemStack item) { return isKind(item, "flashlight"); }
+    public boolean isFlashlight(ItemStack item) { return isKind(item, "flashlight") || external(item) != null; }
     public boolean isBattery(ItemStack item) { return isKind(item, "battery"); }
+
+    void registerExternal(Plugin owner, Predicate<ItemStack> matches, BiPredicate<Player, ItemStack> allowed) {
+        external.put(owner.getName(), new External(owner, matches, allowed));
+    }
+
+    boolean mayUse(Player player, ItemStack item) {
+        var type = external(item);
+        return type == null || type.owner().isEnabled() && type.allowed().test(player, item);
+    }
+
+    private External external(ItemStack item) {
+        if (item == null || item.isEmpty()) return null;
+        for (var type : external.values()) if (type.matches().test(item)) return type;
+        return null;
+    }
+
+    private record External(Plugin owner, Predicate<ItemStack> matches, BiPredicate<Player, ItemStack> allowed) { }
 
     private boolean isKind(ItemStack item, String kind) {
         return item != null && item.hasItemMeta()
@@ -88,12 +111,13 @@ public final class FlashlightItems {
     public void update(ItemStack item, boolean enabled, double charge, String visual,
                        double intensity, FlashlightSettings settings) {
         ItemMeta meta = item.getItemMeta();
-        meta.displayName(text("FlashLight", NamedTextColor.WHITE));
+        boolean nativeItem = external(item) == null;
+        if (nativeItem) meta.displayName(text("FlashLight", NamedTextColor.WHITE));
         int percent = (int) Math.ceil(charge * 100);
         meta.lore(List.of(text("Battery: " + percent + "%", NamedTextColor.DARK_GRAY),
                 text("Right-click to toggle", NamedTextColor.GRAY),
                 text("Sneak + right-click to replace battery", NamedTextColor.DARK_GRAY)));
-        meta.setItemModel(new NamespacedKey("flashlight", "flashlight_" + visual));
+        if (nativeItem) meta.setItemModel(new NamespacedKey("flashlight", "flashlight_" + visual));
         meta.getPersistentDataContainer().set(enabledKey, PersistentDataType.BYTE, enabled ? (byte) 1 : (byte) 0);
         meta.getPersistentDataContainer().set(chargeKey, PersistentDataType.DOUBLE, charge);
         // Vanilla components carry exact brightness to the client, including partially dim pulses.

@@ -3,7 +3,7 @@ plugins {
 }
 
 group = "es.mrdino"
-version = "1.8.7"
+version = "2.0.0"
 
 repositories {
     mavenCentral()
@@ -50,7 +50,8 @@ val minecraftBranches = listOf(
     MinecraftBranch("1.21.X", "1.21.4", (4..11).map { "1.21.$it" }, 46),
     MinecraftBranch("26.1.X", "26.1", listOf("26.1", "26.1.1", "26.1.2"), 84),
     MinecraftBranch("26.2.X", "26.2", listOf("26.2"), 88),
-    MinecraftBranch("26.3.X", "26.3", listOf("26.3"), 97, 1)
+    MinecraftBranch("26.3.X", "26.3", listOf("26.3"), 97, 1),
+    MinecraftBranch("26.4.X", "26.4", listOf("26.4", "26.4.1"), 104)
 )
 val compatibilityMetadata = tasks.register("compatibilityMetadata") {
     inputs.property("version", pluginVersion)
@@ -60,9 +61,9 @@ val compatibilityMetadata = tasks.register("compatibilityMetadata") {
         val root = layout.buildDirectory.dir("generated/compatibility").get().asFile
         for (branch in minecraftBranches) {
             val directory = root.resolve(branch.name).apply { mkdirs() }
-            val maximum = if (branch.format == 46) 75 else branch.format
             val legacy = if (branch.format == 46) "\"pack_format\":46,\"supported_formats\":[46,75]," else ""
             val minimum = if (branch.minor == 0) "${branch.format}" else "[${branch.format},${branch.minor}]"
+            val maximum = if (branch.format == 46) "75" else minimum
             val overlays = if (branch.format == 46) """, "overlays":{"entries":[
                 {"directory":"mc_1_21_5","formats":[55,62],"min_format":55,"max_format":62},
                 {"directory":"mc_1_21_6","formats":[63,64],"min_format":63,"max_format":64},

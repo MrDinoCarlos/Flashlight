@@ -1,0 +1,34 @@
+FLASHLIGHT 2.0.0 — PAPER 26.4 COMPATIBILITY
+Date: 2026-12-23
+
+Distribution: build/libs/FlashLight-2.0.0-26.4.X.jar
+Native servers: Paper 26.4 and 26.4.1. Java 25 required by these servers.
+Plugin descriptor: version 2.0.0; api-version 26.4.
+Bundled resource pack: resource format 104.0.
+
+Official Mojang clients were downloaded and verified against their published
+checksums. All shader and post-effect assets are identical between 26.4 and
+26.4.1. The 26.4 profile is generated from those assets, retaining the native
+screentriangle blur passes and the updated transparency include API.
+
+Native server probes:
+  Paper 26.4 build 71: PASS
+  Paper 26.4.1 build 87: PASS
+
+Both probes exercised startup, native items, commands, reload, beam displays,
+near-lens collision retention, shared/private optical controllers, eight body
+shadows, dimming, blackout, cleanup, and a real standalone HTTP pack download.
+Logs and machine-readable results: build/compat-smoke/report.json.
+
+Gradle build: PASS; 200 tests passed, zero failures, errors or skipped tests.
+
+Automated coverage includes native OpenGL compilation/linking and rendered
+output against both clients' uniform layouts, fast/compatible renderers,
+SPIR-V compilation for transparency phases, zero-to-one depth, varying
+budgets, standalone HTTP delivery, Nexo installation and version guards.
+
+This verification does not include a manual connected-player visual session
+or certify every third-party provider release on these Paper builds.
+
+SHA-256 of the JAR tested by both native probes:
+9dfb380b1ab36c32924ae7d502777ed5111192ef2aa4c087191aeafa94914cbc

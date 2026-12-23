@@ -7,6 +7,7 @@ import es.mrdino.flashlight.FlashlightPlugin;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.Plugin;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -52,6 +53,7 @@ public final class PackService implements AutoCloseable, org.bukkit.event.Listen
     private boolean closed;
     private boolean nexoOwned;
     private NexoPackBridge nexoBridge;
+    private boolean mergerOwned;
     private TrpPackBridge trpBridge;
     private boolean trpOwned;
     private boolean strobeStandalone;
@@ -91,18 +93,23 @@ public final class PackService implements AutoCloseable, org.bukkit.event.Listen
         plugin.getServer().getPluginManager().registerEvents(this,plugin);
         var trp=plugin.getServer().getPluginManager().getPlugin("TRPServerEdition");
         var nexo=plugin.getServer().getPluginManager().getPlugin("Nexo");
-        if(trp!=null && trp.isEnabled()) useTrp(trp,nexo);
+        var merger=plugin.getServer().getPluginManager().getPlugin(RPackMergerPack.PLUGIN_NAME);
+        boolean trpEnabled=trp!=null && trp.isEnabled();
+        boolean mergerSelected=!trpEnabled && merger!=null && merger.isEnabled() && mergerIntegrationEnabled();
+        if(merger!=null && !mergerSelected) removeMergerInput(merger);
+        if(trpEnabled) useTrp(trp,nexo);
+        else if(mergerSelected) useMerger(merger);
         else if(nexo!=null && nexo.isEnabled() && plugin.getConfig().getBoolean("resource-pack.nexo.enabled",true)) useNexo(nexo);
         else startHost();
-        if (!nexoOwned && !trpOwned && plugin.settings().packOnJoin())
+        if (!sharedDelivery() && plugin.settings().packOnJoin())
             plugin.getServer().getOnlinePlayers().forEach(this::scheduleRequest);
     }
 
-    private void useTrp(org.bukkit.plugin.Plugin trp,org.bukkit.plugin.Plugin nexo) {
+    private void useTrp(Plugin trp, Plugin nexo) {
         trpOwned=true;
-        if(server!=null) { server.stop(0); server=null; }
-        if(nexoBridge!=null) { nexoBridge.close(); nexoBridge=null; }
-        nexoOwned=false;
+        mergerOwned=false;
+        stopHost();
+        stopNexo();
         if(trpBridge!=null) trpBridge.close();
         trpBridge=new TrpPackBridge(plugin,trp);
         try {
@@ -115,27 +122,85 @@ public final class PackService implements AutoCloseable, org.bukkit.event.Listen
         }
     }
 
-    private void useNexo(org.bukkit.plugin.Plugin nexo) {
+    private void useNexo(Plugin nexo) {
+        stopHost();
+        stopNexo();
         nexoOwned=true;
-        if(server!=null) { server.stop(0); server=null; }
-        if(nexoBridge!=null) nexoBridge.close();
         nexoBridge=new NexoPackBridge(plugin,nexo,file); nexoBridge.start();
     }
+
+    private void useMerger(Plugin merger) {
+        mergerOwned = true;
+        stopHost();
+        stopNexo();
+        try {
+            if (RPackMergerPack.install(merger, file)) {
+                plugin.getLogger().info("FlashLight exported to R-PACK Merger. Its startup build publishes this ZIP.");
+            }
+        } catch (IOException failure) {
+            plugin.getLogger().log(Level.SEVERE, "Could not install the FlashLight ZIP for R-PACK Merger.", failure);
+        }
+    }
+
+    private void removeMergerInput(Plugin merger) {
+        try {
+            RPackMergerPack.uninstall(merger);
+        } catch (IOException failure) {
+            plugin.getLogger().log(Level.WARNING, "Could not remove the managed FlashLight ZIP from R-PACK Merger.", failure);
+        }
+    }
+
+    private boolean mergerIntegrationEnabled() {
+        return plugin.getConfig().getBoolean("resource-pack.rpack.enabled", true);
+    }
+
+    private boolean sharedDelivery() {
+        return trpOwned || mergerOwned || nexoOwned;
+    }
+
+    private void stopHost() {
+        if (server != null) {
+            server.stop(0);
+            server = null;
+        }
+    }
+
+    private void stopNexo() {
+        if (nexoBridge != null) {
+            nexoBridge.close();
+            nexoBridge = null;
+        }
+        nexoOwned = false;
+    }
+
     @org.bukkit.event.EventHandler
-    public void nexoEnabled(org.bukkit.event.server.PluginEnableEvent event) {
-        if(closed) return;
-        if(event.getPlugin().getName().equals("TRPServerEdition")) {
-            useTrp(event.getPlugin(),plugin.getServer().getPluginManager().getPlugin("Nexo"));
-        } else if(event.getPlugin().getName().equals("Nexo") && plugin.getConfig().getBoolean("resource-pack.nexo.enabled",true)) {
-            var trp=plugin.getServer().getPluginManager().getPlugin("TRPServerEdition");
-            if(trp!=null && trp.isEnabled()) useTrp(trp,event.getPlugin()); else useNexo(event.getPlugin());
+    public void providerEnabled(org.bukkit.event.server.PluginEnableEvent event) {
+        if (closed) return;
+        var manager = plugin.getServer().getPluginManager();
+        Plugin provider = event.getPlugin();
+        switch (provider.getName()) {
+            case "TRPServerEdition" -> {
+                var merger = manager.getPlugin(RPackMergerPack.PLUGIN_NAME);
+                if (merger != null) removeMergerInput(merger);
+                useTrp(provider, manager.getPlugin("Nexo"));
+            }
+            case RPackMergerPack.PLUGIN_NAME -> {
+                if (!trpOwned && mergerIntegrationEnabled()) useMerger(provider);
+                else removeMergerInput(provider);
+            }
+            case "Nexo" -> {
+                if (mergerOwned || !plugin.getConfig().getBoolean("resource-pack.nexo.enabled", true)) return;
+                var trp = manager.getPlugin("TRPServerEdition");
+                if (trp != null && trp.isEnabled()) useTrp(trp, provider);
+                else useNexo(provider);
+            }
         }
     }
     boolean ownsNexoDelivery() { return nexoOwned; }
 
     @org.bukkit.event.EventHandler
     public void join(org.bukkit.event.player.PlayerJoinEvent event) {
-        if (plugin.settings().packOnJoin()) scheduleRequest(event.getPlayer());
+        if (!sharedDelivery() && plugin.settings().packOnJoin()) scheduleRequest(event.getPlayer());
     }
 
     private void scheduleRequest(Player player) {
@@ -146,7 +211,7 @@ public final class PackService implements AutoCloseable, org.bukkit.event.Listen
 
     @org.bukkit.event.EventHandler(priority=org.bukkit.event.EventPriority.MONITOR)
     public void sharedPackLoaded(org.bukkit.event.player.PlayerResourcePackStatusEvent event) {
-        if(closed || !strobeStandalone || nexoOwned || trpOwned || isOurPack(event.getID())
+        if(closed || !strobeStandalone || sharedDelivery() || isOurPack(event.getID())
                 || event.getStatus()!=org.bukkit.event.player.PlayerResourcePackStatusEvent.Status.SUCCESSFULLY_LOADED) return;
         if(!plugin.settings().packOnJoin() && !requests.containsKey(event.getPlayer().getUniqueId())) return;
         plugin.getServer().getScheduler().runTask(plugin,()->{
@@ -213,6 +278,12 @@ public final class PackService implements AutoCloseable, org.bukkit.event.Listen
     public void request(Player player, boolean automatic) {
         if (closed) return;
         if(trpOwned) { if(!automatic && trpBridge!=null) trpBridge.request(player); return; }
+        if (mergerOwned) {
+            if (!automatic) player.sendMessage(FlashlightItems.text(
+                    "R-PACK Merger sends the shared resource pack when you join. Reconnect to request it again.",
+                    NamedTextColor.YELLOW));
+            return;
+        }
         if(nexoOwned) { if(!automatic && nexoBridge!=null) nexoBridge.request(player); return; }
         if(compatibleClients.contains(player.getUniqueId())) { requestCompatible(player,automatic); return; }
         long now = System.currentTimeMillis();
@@ -232,7 +303,7 @@ public final class PackService implements AutoCloseable, org.bukkit.event.Listen
 
     public void renderer(Player player,boolean compatible) {
         if(closed) return;
-        if(nexoOwned || trpOwned) {
+        if(sharedDelivery()) {
             player.sendMessage(FlashlightItems.text("Your shared pack provider owns delivery. An administrator can set resource-pack.renderer to FAST or COMPATIBLE and rebuild the provider pack.",NamedTextColor.YELLOW));
             return;
         }
@@ -272,7 +343,7 @@ public final class PackService implements AutoCloseable, org.bukkit.event.Listen
 
     @org.bukkit.event.EventHandler(priority=org.bukkit.event.EventPriority.MONITOR)
     public void failedReload(org.bukkit.event.player.PlayerResourcePackStatusEvent event) {
-        if(closed || renderer!=RendererProfiles.Mode.AUTO || nexoOwned || trpOwned
+        if(closed || renderer!=RendererProfiles.Mode.AUTO || sharedDelivery()
                 || !PACK_ID.equals(event.getID()) || event.getStatus()!=org.bukkit.event.player.PlayerResourcePackStatusEvent.Status.FAILED_RELOAD
                 || !fallbackAttempted.add(event.getPlayer().getUniqueId())) return;
         if(!compatibleAvailable()) {
@@ -281,7 +352,7 @@ public final class PackService implements AutoCloseable, org.bukkit.event.Listen
         }
         Player player=event.getPlayer();
         plugin.getServer().getScheduler().runTask(plugin,()->{
-            if(closed || !player.isOnline()) return;
+            if(closed || sharedDelivery() || !player.isOnline()) return;
             compatibleClients.add(player.getUniqueId()); requests.remove(player.getUniqueId());
             player.removeResourcePack(PACK_ID); requestCompatible(player,true);
         });

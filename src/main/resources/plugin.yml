@@ -2,7 +2,7 @@ name: FlashLight
 version: '${version}'
 main: es.mrdino.flashlight.FlashlightPlugin
 api-version: '${apiVersion}'
-softdepend: [Nexo, TRPServerEdition, StrobeLights]
+softdepend: [Nexo, TRPServerEdition, StrobeLights, R-PACKMerger]
 description: Directional flashlights with shared player shadows, face glare, batteries and scripted flicker in one resource pack.
 author: MrDino
 commands:

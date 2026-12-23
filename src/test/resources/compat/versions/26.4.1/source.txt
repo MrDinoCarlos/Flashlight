@@ -1,0 +1,3 @@
+Minecraft Java 26.4.1 official client test fixtures. Not distributed in the plugin or resource pack.
+Client URL: https://piston-data.mojang.com/v1/objects/c51ee711a01fe08367403248f57ab6be85b372ac/client.jar
+Client SHA-1: c51ee711a01fe08367403248f57ab6be85b372ac

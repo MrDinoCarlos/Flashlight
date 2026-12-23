@@ -28,10 +28,6 @@ float flDecodeFloat(vec4 pixel) {
     return (bits >= 2147483648u ? -1.0 : 1.0) * (1.0 + float(bits & 8388607u) / 8388608.0) * exp2(float(exponent));
 #endif
 }
-bool flControlTexel(vec4 texel) {
-    vec4 bytes=round(texel*255.0);
-    return bytes.r>=11.0 && bytes.r<=14.0 && all(lessThan(abs(bytes.gba-vec3(49,197,100)),vec3(.5)));
-}
 bool flShadowHeader(vec4 texel) {
     return all(lessThan(abs(round(texel.rgb*255.0)-vec3(83,72,68)),vec3(.5))) && texel.a>0.0;
 }

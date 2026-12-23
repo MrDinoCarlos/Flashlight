@@ -105,24 +105,26 @@ resource-pack:
   # Use a direct downloadable ZIP URL. Upload the new export after each update.
   # A nonempty url takes priority and prevents the built-in HTTP host starting.
   # Clients accept the pack in Minecraft; their server-pack setting must allow it.
-  # Nexo/TRP own pack hosting/sending when enabled: configure their provider instead.
+  # TRP, R-PACK Merger and Nexo manage shared pack hosting and delivery.
   # These examples send the RESOURCE PACK; Modrinth only checks for plugin updates.
   # AUTO keeps the fast renderer, with one per-player compatible retry after a
   # reload failure when FlashLight owns delivery. No GPU model is sent by vanilla clients.
   # FAST disables retries. COMPATIBLE exports the compact renderer for everyone,
-  # including Nexo/TRP installations; choose it explicitly if your provider needs it.
+  # including shared pack installations; choose it explicitly if your provider needs it.
   renderer: AUTO
   # Optional direct URL to the exported compatible ZIP when using external hosting.
   compatibility-url: ''
   # Internal migration marker. Old export-only defaults are upgraded once.
   config-version: 2
+  rpack:
+    # Automatically import the pack when R-PACKMerger is enabled and TRP is absent.
+    # Pack updates are published by R-PACK Merger on server startup.
+    enabled: true
   nexo:
     # When Nexo is enabled it alone hosts/sends the pack, as in TRP.
     enabled: true
-    # AUTO: MultiPack template on Nexo 1.27+, external_packs on older versions.
-    # MERGED explicitly selects external_packs; MULTIPACK requires Nexo 1.27+.
-    integration: AUTO
-    # Rebuild only when the managed ZIP or template changes.
+    # FlashLight installs its ZIP under Nexo/pack/external_packs.
+    # Rebuild when the ZIP changes or an old FlashLight template is migrated.
     auto-rebuild: true
   # Also exported to plugins/FlashLight/FlashLight-ResourcePack.zip.
   url: ''
@@ -130,7 +132,7 @@ resource-pack:
   send-on-join: true
   required: false
   prompt: 'Load FlashLight flashlight models and lighting.'
-  # Used without Nexo/TRP or an external URL. Clients must be able to reach this TCP port.
+  # Used without a shared pack provider or an external URL. Clients must be able to reach this port.
   server:
     enabled: true
     bind: '0.0.0.0'

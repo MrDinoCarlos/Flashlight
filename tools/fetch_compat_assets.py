@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / "build/minecraft-assets"
 MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
 VERSIONS = ["1.21.4", "1.21.5", "1.21.6", "1.21.7", "1.21.8", "1.21.9",
-            "1.21.10", "1.21.11", "26.1", "26.1.1", "26.1.2", "26.2", "26.3"]
+            "1.21.10", "1.21.11", "26.1", "26.1.1", "26.1.2", "26.2", "26.3", "26.4", "26.4.1"]
 
 
 def download(url):

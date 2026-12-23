@@ -34,7 +34,7 @@ class ConfigUpdaterTest {
         var config=YamlConfiguration.loadConfiguration(file.toFile());
         assertTrue(config.getBoolean("light.entities.enabled")); assertTrue(config.getBoolean("resource-pack.nexo.enabled"));
         assertEquals(1,config.getDouble("light.beam-visibility"));
-        assertEquals("AUTO",config.getString("resource-pack.nexo.integration"));
+        assertFalse(config.contains("resource-pack.nexo.integration"));
         assertFalse(config.getBoolean("resource-pack.nexo.auto-rebuild")); assertEquals(13.5,config.getDouble("light.range"));
         assertEquals("Load FlashLight flashlight models and lighting.",config.getString("resource-pack.prompt"));
         assertEquals("retained",config.getString("custom"));

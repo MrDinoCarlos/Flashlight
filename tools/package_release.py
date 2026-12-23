@@ -9,8 +9,8 @@ import xml.etree.ElementTree as ET
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parents[1]
-BRANCHES = ("1.21.X", "26.1.X", "26.2.X", "26.3.X")
-EXPECTED_PAPER = {f"1.21.{n}" for n in range(4, 12)} | {"26.1.1", "26.1.2", "26.2", "26.3"}
+BRANCHES = ("1.21.X", "26.1.X", "26.2.X", "26.3.X", "26.4.X")
+EXPECTED_PAPER = {f"1.21.{n}" for n in range(4, 12)} | {"26.1.1", "26.1.2", "26.2", "26.3", "26.4", "26.4.1"}
 
 
 def sha256(data):

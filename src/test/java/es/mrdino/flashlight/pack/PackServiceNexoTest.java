@@ -1,9 +1,11 @@
 package es.mrdino.flashlight.pack;
 
+import com.google.gson.JsonParser;
 import es.mrdino.flashlight.FlashlightPlugin;
 import es.mrdino.flashlight.FlashlightSettings;
 import io.papermc.paper.plugin.configuration.PluginMeta;
 import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
@@ -67,14 +69,49 @@ class PackServiceNexoTest {
         int count=0;
         while(!tasks.isEmpty()) { assertTrue(++count<50,"No rebuild loop"); tasks.remove().run(); }
     }
-    private Path template() { return directory.resolve("Nexo/pack/template_packs/"+NexoPackInstaller.PACK_NAME); }
+    private Path externalPack() { return directory.resolve("Nexo/pack/external_packs/"+NexoPackInstaller.PACK_NAME); }
+
+    @Test void mergerImportsTheSelectedPackBeforeStartupAndOwnsDeliveryAheadOfNexo() throws Exception {
+        Plugin merger = mock(Plugin.class);
+        when(merger.isEnabled()).thenReturn(true);
+        when(merger.getDataFolder()).thenReturn(directory.resolve("R-PACKMerger").toFile());
+        when(plugins.getPlugin("R-PACKMerger")).thenReturn(merger);
+        config.set("resource-pack.renderer", "COMPATIBLE");
+        Path input = directory.resolve("R-PACKMerger/resourcepacks/FlashLight-Managed.zip");
+        try (var packs = new PackService(plugin)) {
+            assertEquals(-1, Files.mismatch(input, directory.resolve("Flashlight/FlashLight-ResourcePack-Compatible.zip")));
+            assertFalse(packs.ownsNexoDelivery());
+            assertTrue(tasks.isEmpty());
+            Player player = mock(Player.class);
+            packs.request(player, true);
+            verifyNoInteractions(player);
+            packs.request(player, false);
+            verify(player).sendMessage(any(net.kyori.adventure.text.Component.class));
+            verifyNoMoreInteractions(player);
+            verify(server, never()).dispatchCommand(any(), anyString());
+        }
+
+        var originalTimestamp = java.nio.file.attribute.FileTime.fromMillis(1700000000000L);
+        Files.setLastModifiedTime(input, originalTimestamp);
+        try (var packs = new PackService(plugin)) {
+            assertEquals(originalTimestamp, Files.getLastModifiedTime(input));
+            assertFalse(packs.ownsNexoDelivery());
+        }
+        config.set("resource-pack.rpack.enabled", false);
+        Path unrelated = Files.writeString(input.resolveSibling("unrelated.zip"), "other input");
+        try (var packs = new PackService(plugin)) {
+            assertTrue(packs.ownsNexoDelivery());
+            assertFalse(Files.exists(input));
+            assertTrue(Files.isRegularFile(unrelated));
+        }
+    }
 
     @Test void nexoOwnsDeliveryAndOnlyAChangedInputTriggersARebuild() throws Exception {
         try(var packs=new PackService(plugin)) {
             assertTrue(packs.ownsNexoDelivery());
             Player player=mock(Player.class);
             packs.request(player,true); verifyNoInteractions(player);
-            drain(); assertTrue(Files.isRegularFile(template()));
+            drain(); assertTrue(Files.isRegularFile(externalPack()));
             verify(server,times(1)).dispatchCommand(console,"nexo reload pack");
             when(player.getName()).thenReturn("Explorer"); packs.request(player,false);
             verify(server).dispatchCommand(console,"nexo pack Explorer");
@@ -85,13 +122,61 @@ class PackServiceNexoTest {
         }
     }
 
+    @Test void migratesTheLegacyTemplateEvenWithAnExplicitMultipackSetting() throws Exception {
+        config.set("resource-pack.nexo.integration", "MULTIPACK");
+        Path nexoDirectory = directory.resolve("Nexo");
+        Path legacyPack = nexoDirectory.resolve("pack/template_packs/" + NexoPackInstaller.PACK_NAME);
+        Files.createDirectories(legacyPack.getParent());
+        try (var stream = getClass().getResourceAsStream("/pack/FlashLight-ResourcePack.zip")) {
+            assertNotNull(stream);
+            Files.copy(stream, legacyPack);
+        }
+        Path configuration = nexoDirectory.resolve("multipack.yml");
+        Files.writeString(configuration, "templates:\n  flashlight:\n    path: FlashLight-ResourcePack.zip\n");
+
+        try (var packs = new PackService(plugin)) {
+            drain();
+            assertTrue(Files.isRegularFile(externalPack()));
+            assertFalse(Files.exists(legacyPack));
+            assertFalse(YamlConfiguration.loadConfiguration(configuration.toFile()).contains("templates.flashlight"));
+            verify(server).dispatchCommand(console, "nexo reload pack");
+        }
+    }
+
+    @Test void replacesAnExistingExternalPackWithTheExactMinecraft26_3Metadata() throws Exception {
+        String version = YamlConfiguration.loadConfiguration(
+                Path.of("build/generated/compatibility/26.3.X/plugin.yml").toFile()).getString("version");
+        assertNotNull(version);
+        byte[] bundled = Files.readAllBytes(Path.of("build/distributions/FlashLight-ResourcePack-" + version + "-26.3.X.zip"));
+        when(plugin.getResource("pack/FlashLight-ResourcePack.zip")).thenAnswer(ignored -> new ByteArrayInputStream(bundled));
+        when(server.getMinecraftVersion()).thenReturn("26.3");
+
+        var staleAssets = ShaderComposer.read(bundled);
+        var staleMetadata = JsonParser.parseString(new String(staleAssets.get("pack.mcmeta"), StandardCharsets.UTF_8)).getAsJsonObject();
+        staleMetadata.getAsJsonObject("pack").addProperty("max_format", 97);
+        staleAssets.put("pack.mcmeta", staleMetadata.toString().getBytes(StandardCharsets.UTF_8));
+        Files.createDirectories(externalPack().getParent());
+        Files.write(externalPack(), ShaderComposer.write(staleAssets));
+
+        try (var packs = new PackService(plugin)) {
+            assertTrue(packs.ownsNexoDelivery());
+            drain();
+            var assets = ShaderComposer.read(Files.readAllBytes(externalPack()));
+            var metadata = JsonParser.parseString(new String(assets.get("pack.mcmeta"), StandardCharsets.UTF_8)).getAsJsonObject();
+            var format = JsonParser.parseString("[97,1]");
+            assertEquals(format, metadata.getAsJsonObject("pack").get("min_format"));
+            assertEquals(format, metadata.getAsJsonObject("pack").get("max_format"));
+            verify(server).dispatchCommand(console, "nexo reload pack");
+        }
+    }
+
     @Test void waitsForTheStartupBuildBeforeInstallingOrRebuilding() throws Exception {
         Generator generator=new Generator(); when(nexo.getPackGenerator()).thenReturn(generator);
         try(var packs=new PackService(plugin)) {
-            drain(); assertFalse(Files.exists(template()));
+            drain(); assertFalse(Files.exists(externalPack()));
             verify(server,never()).dispatchCommand(console,"nexo reload pack");
             generator.future.complete(null); drain();
-            assertTrue(Files.exists(template()));
+            assertTrue(Files.exists(externalPack()));
             verify(server,times(1)).dispatchCommand(console,"nexo reload pack");
         }
     }
@@ -100,7 +185,7 @@ class PackServiceNexoTest {
         Generator generator=new Generator(); when(nexo.getPackGenerator()).thenReturn(generator);
         var packs=new PackService(plugin); drain(); packs.close();
         generator.future.complete(null); drain();
-        assertFalse(Files.exists(template())); verify(server,never()).dispatchCommand(any(),anyString());
+        assertFalse(Files.exists(externalPack())); verify(server,never()).dispatchCommand(any(),anyString());
     }
 
     @Test void lateNexoActivationTakesOverDelivery() throws Exception {
@@ -108,8 +193,8 @@ class PackServiceNexoTest {
         try(var packs=new PackService(plugin)) {
             assertFalse(packs.ownsNexoDelivery());
             PluginEnableEvent event=mock(PluginEnableEvent.class); when(event.getPlugin()).thenReturn(nexo);
-            packs.nexoEnabled(event); drain();
-            assertTrue(packs.ownsNexoDelivery()); assertTrue(Files.exists(template()));
+            packs.providerEnabled(event); drain();
+            assertTrue(packs.ownsNexoDelivery()); assertTrue(Files.exists(externalPack()));
             Player player=mock(Player.class); packs.request(player,true); verifyNoInteractions(player);
         }
     }
@@ -131,7 +216,7 @@ class PackServiceNexoTest {
     @Test void autoRebuildCanBeDisabledWithoutDisablingInstallation() throws Exception {
         config.set("resource-pack.nexo.auto-rebuild",false);
         try(var packs=new PackService(plugin)) {
-            drain(); assertTrue(packs.ownsNexoDelivery()); assertTrue(Files.exists(template()));
+            drain(); assertTrue(packs.ownsNexoDelivery()); assertTrue(Files.exists(externalPack()));
             verify(server,never()).dispatchCommand(any(),anyString());
         }
     }

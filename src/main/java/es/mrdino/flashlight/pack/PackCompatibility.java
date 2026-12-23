@@ -25,6 +25,7 @@ public final class PackCompatibility {
             case "26.1", "26.1.1", "26.1.2" -> 84;
             case "26.2" -> 88;
             case "26.3" -> 97;
+            case "26.4", "26.4.1" -> 104;
             default -> throw new IllegalArgumentException("Unsupported Minecraft version: " + minecraft);
         };
     }

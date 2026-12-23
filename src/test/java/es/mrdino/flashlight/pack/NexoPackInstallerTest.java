@@ -5,103 +5,136 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
 class NexoPackInstallerTest {
     @TempDir Path directory;
+
     private byte[] pack() throws IOException {
-        try(var stream=getClass().getResourceAsStream("/pack/FlashLight-ResourcePack.zip")) {
-            assertNotNull(stream); return stream.readAllBytes();
+        try (var stream = getClass().getResourceAsStream("/pack/FlashLight-ResourcePack.zip")) {
+            assertNotNull(stream);
+            return stream.readAllBytes();
         }
     }
 
-    @Test void installsTheExactBundledZipAndRegistersADefaultRequiredTemplateOnModernNexo() throws Exception {
-        byte[] bytes=pack();
-        var result=NexoPackInstaller.install(directory,"1.28.0","AUTO",bytes);
-        assertTrue(result.changed()); assertTrue(result.multipack());
-        assertEquals(directory.resolve("pack/template_packs/"+NexoPackInstaller.PACK_NAME),result.file());
-        assertArrayEquals(bytes,Files.readAllBytes(result.file()));
-        var yaml=YamlConfiguration.loadConfiguration(directory.resolve("multipack.yml").toFile());
-        String entry="templates."+NexoPackInstaller.TEMPLATE;
-        assertEquals(NexoPackInstaller.PACK_NAME,yaml.getString(entry+".path"));
-        assertTrue(yaml.getBoolean(entry+".required")); assertTrue(yaml.getBoolean(entry+".default"));
-        var time=Files.getLastModifiedTime(result.file());
-        var yamlTime=Files.getLastModifiedTime(directory.resolve("multipack.yml"));
-        assertFalse(NexoPackInstaller.install(directory,"1.28.0","AUTO",bytes).changed());
-        assertEquals(time,Files.getLastModifiedTime(result.file()));
-        assertEquals(yamlTime,Files.getLastModifiedTime(directory.resolve("multipack.yml")));
-    }
-
-    @Test void preservesOtherTemplatesCommentsAdministratorChoicesAndAnExactOriginalBackup() throws Exception {
-        Path file=directory.resolve("multipack.yml");
-        String old="# My Nexo packs\ntemplates:\n  another_plugin:\n    path: Another.zip\n    required: false # Keep optional\n  flashlight:\n    path: FlashLight-ResourcePack.zip\n    default: false\ncustom: keep\n";
-        Files.writeString(file,old);
-        NexoPackInstaller.install(directory,"1.27.1","AUTO",pack());
-        var yaml=YamlConfiguration.loadConfiguration(file.toFile());
-        assertFalse(yaml.getBoolean("templates.flashlight.default"));
-        assertTrue(yaml.getBoolean("templates.flashlight.required"));
-        assertFalse(yaml.getBoolean("templates.another_plugin.required"));
-        assertEquals("Another.zip",yaml.getString("templates.another_plugin.path"));
-        assertEquals("keep",yaml.getString("custom"));
-        assertTrue(Files.readString(file).contains("My Nexo packs"));
-        assertTrue(Files.readString(file).contains("Keep optional"));
-        assertEquals(old,Files.readString(directory.resolve("multipack.yml.before-flashlight.bak")));
-        NexoPackInstaller.install(directory,"1.28.0","AUTO",pack());
-        assertEquals(old,Files.readString(directory.resolve("multipack.yml.before-flashlight.bak")));
-    }
-
-    @Test void legacyNexoReceivesAMergedExternalPackWithoutAMultipackConfiguration() throws Exception {
-        var result=NexoPackInstaller.install(directory,"1.26.2","AUTO",pack());
-        assertFalse(result.multipack()); assertTrue(result.changed());
-        assertEquals(directory.resolve("pack/external_packs/"+NexoPackInstaller.PACK_NAME),result.file());
+    @ParameterizedTest
+    @ValueSource(strings = {"1.21.X", "26.1.X", "26.2.X", "26.3.X", "26.4.X"})
+    void installsTheExactZipInExternalPacksAndKeepsIdenticalInstallsIdempotent(String branch) throws Exception {
+        String version = YamlConfiguration.loadConfiguration(
+                Path.of("build/generated/compatibility", branch, "plugin.yml").toFile()).getString("version");
+        byte[] bytes = Files.readAllBytes(Path.of("build/distributions/FlashLight-ResourcePack-" + version + "-" + branch + ".zip"));
+        var result = NexoPackInstaller.install(directory, bytes);
+        assertTrue(result.changed());
+        assertEquals(directory.resolve("pack/external_packs/" + NexoPackInstaller.PACK_NAME), result.file());
+        assertArrayEquals(bytes, Files.readAllBytes(result.file()));
+        assertFalse(Files.exists(directory.resolve("pack/template_packs")));
         assertFalse(Files.exists(directory.resolve("multipack.yml")));
-        assertArrayEquals(pack(),Files.readAllBytes(result.file()));
+        var modified = Files.getLastModifiedTime(result.file());
+
+        assertFalse(NexoPackInstaller.install(directory, bytes).changed());
+        assertEquals(modified, Files.getLastModifiedTime(result.file()));
     }
 
-    @Test void switchingLayoutsRemovesOnlyOurFormerInputAndRegistration() throws Exception {
-        Files.writeString(directory.resolve("multipack.yml"),"templates:\n  another_plugin:\n    path: Another.zip\n");
-        var multi=NexoPackInstaller.install(directory,"1.28.0","AUTO",pack());
-        Path unrelated=directory.resolve("pack/template_packs/Another.zip"); Files.writeString(unrelated,"untouched");
-        var merged=NexoPackInstaller.install(directory,"1.28.0","MERGED",pack());
-        assertFalse(Files.exists(multi.file())); assertTrue(Files.exists(merged.file()));
-        var yaml=YamlConfiguration.loadConfiguration(directory.resolve("multipack.yml").toFile());
+    @Test void migratesOnlyFlashlightsTemplateAndRemovesOldImportBackups() throws Exception {
+        byte[] bytes = pack();
+        Path oldPack = directory.resolve("pack/template_packs/" + NexoPackInstaller.PACK_NAME);
+        Path strobePack = oldPack.resolveSibling("StrobeLights-ResourcePack.zip");
+        Path unrelatedExternal = directory.resolve("pack/external_packs/XmasLights-Models.zip");
+        Path external = unrelatedExternal.resolveSibling(NexoPackInstaller.PACK_NAME);
+        Path oldBackup = oldPack.resolveSibling(NexoPackInstaller.PACK_NAME + ".before-flashlight.bak");
+        Path externalBackup = external.resolveSibling(NexoPackInstaller.PACK_NAME + ".before-flashlight.bak");
+        Path unrelatedBackup = unrelatedExternal.resolveSibling("XmasLights-Models.zip.before-flashlight.bak");
+        Files.createDirectories(oldPack.getParent());
+        Files.createDirectories(unrelatedExternal.getParent());
+        Files.write(oldPack, bytes);
+        Files.write(oldBackup, bytes);
+        Files.write(externalBackup, bytes);
+        var previous = ShaderComposer.read(bytes);
+        previous.put("previous.txt", new byte[]{1});
+        Files.write(external, ShaderComposer.write(previous));
+        Files.writeString(strobePack, "strobe pack");
+        Files.writeString(unrelatedExternal, "xmas pack");
+        Files.writeString(unrelatedBackup, "xmas backup");
+        Path configuration = directory.resolve("multipack.yml");
+        String original = """
+                # My Nexo packs
+                templates:
+                  strobelights:
+                    path: StrobeLights-ResourcePack.zip
+                    required: false # Keep optional
+                  flashlight:
+                    path: FlashLight-ResourcePack.zip
+                    required: true
+                    default: true
+                custom: keep
+                """;
+        Files.writeString(configuration, original);
+
+        var result = NexoPackInstaller.install(directory, bytes);
+
+        assertTrue(result.changed());
+        assertArrayEquals(bytes, Files.readAllBytes(result.file()));
+        assertFalse(Files.exists(oldPack));
+        assertFalse(Files.exists(oldBackup));
+        assertFalse(Files.exists(externalBackup));
+        assertEquals("strobe pack", Files.readString(strobePack));
+        assertEquals("xmas pack", Files.readString(unrelatedExternal));
+        assertEquals("xmas backup", Files.readString(unrelatedBackup));
+        var yaml = YamlConfiguration.loadConfiguration(configuration.toFile());
         assertFalse(yaml.contains("templates.flashlight"));
-        assertEquals("Another.zip",yaml.getString("templates.another_plugin.path"));
-        assertEquals("untouched",Files.readString(unrelated));
-        assertTrue(NexoPackInstaller.install(directory,"1.28.0","AUTO",pack()).changed());
-        assertFalse(Files.exists(merged.file())); assertTrue(Files.exists(multi.file()));
-        assertEquals("untouched",Files.readString(unrelated));
+        assertEquals("StrobeLights-ResourcePack.zip", yaml.getString("templates.strobelights.path"));
+        assertFalse(yaml.getBoolean("templates.strobelights.required"));
+        assertEquals("keep", yaml.getString("custom"));
+        String migrated = Files.readString(configuration);
+        assertTrue(migrated.contains("My Nexo packs"));
+        assertTrue(migrated.contains("Keep optional"));
+        assertFalse(Files.exists(directory.resolve("multipack.yml.before-flashlight.bak")));
+
+        assertFalse(NexoPackInstaller.install(directory, bytes).changed());
+        assertEquals(migrated, Files.readString(configuration));
+    }
+
+    @Test void removingAStaleRegistrationCountsAsAChangeEvenIfTheExternalZipAlreadyExists() throws Exception {
+        byte[] bytes = pack();
+        var existing = NexoPackInstaller.install(directory, bytes);
+        var modified = Files.getLastModifiedTime(existing.file());
+        Path configuration = directory.resolve("multipack.yml");
+        Files.writeString(configuration, "templates:\n  flashlight:\n    path: FlashLight-ResourcePack.zip\n");
+
+        assertTrue(NexoPackInstaller.install(directory, bytes).changed());
+        assertEquals(modified, Files.getLastModifiedTime(existing.file()));
+        assertFalse(YamlConfiguration.loadConfiguration(configuration.toFile()).contains("templates.flashlight"));
+        assertFalse(NexoPackInstaller.install(directory, bytes).changed());
     }
 
     @Test void invalidInputOrYamlNeverReplacesAWorkingPack() throws Exception {
-        var existing=NexoPackInstaller.install(directory,"1.28.0","AUTO",pack());
-        byte[] working=Files.readAllBytes(existing.file());
-        assertThrows(IOException.class,()->NexoPackInstaller.install(directory,"1.28.0","AUTO",new byte[]{1,2,3}));
-        assertArrayEquals(working,Files.readAllBytes(existing.file()));
-        Path yaml=directory.resolve("multipack.yml"); Files.writeString(yaml,"templates: [broken\n");
-        assertThrows(IOException.class,()->NexoPackInstaller.install(directory,"1.28.0","AUTO",pack()));
-        assertEquals("templates: [broken\n",Files.readString(yaml));
-        assertArrayEquals(working,Files.readAllBytes(existing.file()));
+        byte[] bytes = pack();
+        var existing = NexoPackInstaller.install(directory, bytes);
+        assertThrows(IOException.class, () -> NexoPackInstaller.install(directory, new byte[]{1, 2, 3}));
+        assertArrayEquals(bytes, Files.readAllBytes(existing.file()));
+
+        Path configuration = directory.resolve("multipack.yml");
+        String malformed = "templates: [broken\n";
+        Files.writeString(configuration, malformed);
+        assertThrows(IOException.class, () -> NexoPackInstaller.install(directory, bytes));
+        assertEquals(malformed, Files.readString(configuration));
+        assertArrayEquals(bytes, Files.readAllBytes(existing.file()));
     }
 
-    @Test void conflictingTemplatePathsAndScalarSectionsAreNeverOverwritten() throws Exception {
-        Path file=directory.resolve("multipack.yml");
-        for(String original:new String[]{"templates: custom-scalar\n","templates:\n  flashlight: custom-scalar\n",
-                "templates:\n  flashlight:\n    path: MyOwnPack.zip\n"}) {
-            Files.writeString(file,original);
-            assertThrows(IOException.class,()->NexoPackInstaller.install(directory,"1.28.0","AUTO",pack()));
-            assertEquals(original,Files.readString(file));
-            assertFalse(Files.exists(directory.resolve("pack/template_packs/"+NexoPackInstaller.PACK_NAME)));
-        }
-    }
+    @Test void preservesAnAdministratorTemplateWithTheSameIdAndAnUnrelatedZipWithTheSameName() throws Exception {
+        Path configuration = directory.resolve("multipack.yml");
+        String administratorTemplate = "templates:\n  flashlight:\n    path: MyOwnPack.zip\n";
+        Files.writeString(configuration, administratorTemplate);
+        Path unrelated = directory.resolve("pack/template_packs/" + NexoPackInstaller.PACK_NAME);
+        Files.createDirectories(unrelated.getParent());
+        Files.writeString(unrelated, "unrelated");
 
-    @Test void modeSelectionSupportsCurrentAndLegacyVersionStrings() {
-        assertTrue(NexoPackInstaller.multipack("1.27.0-SNAPSHOT","AUTO"));
-        assertTrue(NexoPackInstaller.multipack("2.0.0","AUTO"));
-        assertFalse(NexoPackInstaller.multipack("1.9.4","AUTO"));
-        assertFalse(NexoPackInstaller.multipack("1.28.0","MERGED"));
-        assertThrows(IllegalArgumentException.class,()->NexoPackInstaller.multipack("1.26.0","MULTIPACK"));
-        assertThrows(IllegalArgumentException.class,()->NexoPackInstaller.multipack("1.28.0","INVALID"));
+        assertTrue(NexoPackInstaller.install(directory, pack()).changed());
+        assertEquals(administratorTemplate, Files.readString(configuration));
+        assertEquals("unrelated", Files.readString(unrelated));
+        assertFalse(Files.exists(directory.resolve("multipack.yml.before-flashlight.bak")));
     }
 }

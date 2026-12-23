@@ -105,13 +105,13 @@ class VersionedPackTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings={"1.21.4","1.21.5","1.21.6","1.21.7","1.21.8","1.21.9","1.21.10","1.21.11","26.1","26.1.1","26.1.2","26.2","26.3"})
+    @ValueSource(strings={"1.21.4","1.21.5","1.21.6","1.21.7","1.21.8","1.21.9","1.21.10","1.21.11","26.1","26.1.1","26.1.2","26.2","26.3","26.4","26.4.1"})
     void shippedPackUsesTheNativeSchemaAndLinksAgainstThatClientsUniforms(String minecraft) throws Exception {
         verifyPack(minecraft,pack(minecraft));
     }
 
     @ParameterizedTest
-    @ValueSource(strings={"1.21.4","1.21.5","1.21.6","1.21.7","1.21.8","1.21.9","1.21.10","1.21.11","26.1","26.1.1","26.1.2","26.2","26.3"})
+    @ValueSource(strings={"1.21.4","1.21.5","1.21.6","1.21.7","1.21.8","1.21.9","1.21.10","1.21.11","26.1","26.1.1","26.1.2","26.2","26.3","26.4","26.4.1"})
     void compatiblePackUsesTheNativeSchemaAndLinksAgainstThatClientsUniforms(String minecraft) throws Exception {
         var fast=pack(minecraft);
         var compatible=ShaderComposer.read(RendererProfiles.compatible(ShaderComposer.write(fast)));
@@ -155,7 +155,7 @@ class VersionedPackTest {
                 if(pass.has("uniforms")) assertEquals(!minecraft.equals("1.21.5"),pass.get("uniforms").isJsonObject());
             }
             String v="assets/"+vertex.replace(":","/shaders/")+".vsh",f="assets/"+fragment.replace(":","/shaders/")+".fsh";
-            if(minecraft.equals("26.3")) { spirv(pack,minecraft,v,""); spirv(pack,minecraft,f,""); }
+            if(List.of("26.3","26.4","26.4.1").contains(minecraft)) { spirv(pack,minecraft,v,""); spirv(pack,minecraft,f,""); }
             // Native screenquad is not shipped in the pack, pin it from the client.
             link(pack,minecraft,v,f,"");
         }
@@ -164,19 +164,22 @@ class VersionedPackTest {
         for(String core:List.of("entity",minecraft.startsWith("1.") ? "rendertype_item_entity_translucent_cull" : "item","rendertype_outline")) {
             String vertex="assets/minecraft/shaders/core/"+core+".vsh",fragment="assets/minecraft/shaders/core/"+core+".fsh";
             for(String flags:defines) {
-                if(minecraft.equals("26.3")) { spirv(pack,minecraft,vertex,flags); spirv(pack,minecraft,fragment,flags); }
+                if(List.of("26.3","26.4","26.4.1").contains(minecraft)) { spirv(pack,minecraft,vertex,flags); spirv(pack,minecraft,fragment,flags); }
                 link(pack,minecraft,vertex,fragment,flags);
             }
         }
-        if(minecraft.equals("26.3")) {
-            String common="#define OIT\n#define OIT_COEFF_COUNT 8\n#define OIT_WAVELET_RANK 2\n#define OIT_COEFF_ATTACHMENT_COUNT 2\n#define RENDERPEARL_DEPTH_IS_ZERO_TO_ONE\n";
+        if(List.of("26.3","26.4","26.4.1").contains(minecraft)) {
+            String common="#define OIT\n#define RENDERPEARL_DEPTH_IS_ZERO_TO_ONE\n"
+                    + (minecraft.equals("26.3")
+                    ? "#define OIT_COEFF_COUNT 8\n#define OIT_WAVELET_RANK 2\n#define OIT_COEFF_ATTACHMENT_COUNT 2\n"
+                    : "#define OIT_NUMBER_OF_DEPTH_BINS 8\n#define OIT_TRANSMITTANCE_TARGET_COUNT 2\n");
             for(String phase:List.of("#define OIT_ALPHA_ONLY\n#define OIT_DEPTH_BOUNDS\n", "#define OIT_ALPHA_ONLY\n#define OIT_TRANSMITTANCE\n", "#define OIT_ACCUMULATE\n")) {
                 for(String core:List.of("entity","item")) for(String suffix:List.of("vsh","fsh"))
                     spirv(pack,minecraft,"assets/minecraft/shaders/core/"+core+"."+suffix,common+phase);
             }
         }
         try(var renderer=new NativeProjection(pack,minecraft)) { renderer.check(); }
-        if(minecraft.equals("26.3")) {
+        if(List.of("26.3","26.4","26.4.1").contains(minecraft)) {
             org.lwjgl.opengl.GL45C.glClipControl(org.lwjgl.opengl.GL45C.GL_LOWER_LEFT,org.lwjgl.opengl.GL45C.GL_ZERO_TO_ONE);
             try(var renderer=new NativeProjection(pack,minecraft,true)) { renderer.check(); }
             finally { org.lwjgl.opengl.GL45C.glClipControl(org.lwjgl.opengl.GL45C.GL_LOWER_LEFT,org.lwjgl.opengl.GL45C.GL_NEGATIVE_ONE_TO_ONE); }
@@ -185,12 +188,12 @@ class VersionedPackTest {
     }
 
     @Test void formatsOutsideTheRequestedRangeAreRejected() {
-        for(String version:List.of("1.21.3","26.4","26.3-snapshot-1"))
+        for(String version:List.of("1.21.3","26.5","26.4.2","26.3-snapshot-1"))
             assertThrows(IllegalArgumentException.class,()->PackCompatibility.format(version));
     }
 
     @ParameterizedTest
-    @ValueSource(strings={"1.21.4","1.21.5","1.21.6","1.21.7","1.21.8","1.21.9","1.21.10","1.21.11","26.1","26.1.1","26.1.2","26.2","26.3"})
+    @ValueSource(strings={"1.21.4","1.21.5","1.21.6","1.21.7","1.21.8","1.21.9","1.21.10","1.21.11","26.1","26.1.1","26.1.2","26.2","26.3","26.4","26.4.1"})
     void spotlightFitsTheMinimumOpenGlVaryingBudget(String minecraft) throws Exception {
         var assets=ShaderComposer.read(RendererProfiles.compatible(ShaderComposer.write(pack(minecraft))));
         var declaration=Pattern.compile("(?m)^(?:layout\\(location = (\\d+)\\) )?(?:flat )?(in|out) (\\w+) (\\w+)(?:\\[(\\d+)\\])?;");

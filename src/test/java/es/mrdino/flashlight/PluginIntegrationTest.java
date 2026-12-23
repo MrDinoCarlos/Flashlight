@@ -1,6 +1,7 @@
 package es.mrdino.flashlight;
 
 import org.bukkit.Material;
+import org.bukkit.entity.Player;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.EquipmentSlot;
@@ -163,6 +164,47 @@ class PluginIntegrationTest {
         assertTrue(server.dispatchCommand(player, "flashlight give"));
         assertTrue(plugin.items().isFlashlight(player.getInventory().getItem(0)));
         assertNotNull(server.getRecipe(new org.bukkit.NamespacedKey(plugin, "flashlight")));
+    }
+
+    @Test void externalEquipmentSharesNativeBeamButKeepsItsModelAndAccessRules() throws Exception {
+        var permission = new java.util.concurrent.atomic.AtomicBoolean();
+        var model = new NamespacedKey("vicemc", "police/kit/patrol_flashlight");
+        var tag = new NamespacedKey("vicemc", "police_field_gear");
+        var item = new ItemStack(Material.IRON_HORSE_ARMOR);
+        var meta = server.getItemFactory().getItemMeta(item.getType());
+        meta.setItemModel(model);
+        var name = net.kyori.adventure.text.Component.text("Linterna de patrulla");
+        meta.displayName(name);
+        meta.getPersistentDataContainer().set(tag, org.bukkit.persistence.PersistentDataType.STRING, "linterna");
+        item.setItemMeta(meta);
+        var register = plugin.getClass().getMethod("registerExternalFlashlights",
+                org.bukkit.plugin.Plugin.class, java.util.function.Predicate.class, java.util.function.BiPredicate.class);
+        java.util.function.Predicate<ItemStack> matches = held ->
+                "linterna".equals(held.getPersistentDataContainer().get(tag, org.bukkit.persistence.PersistentDataType.STRING));
+        java.util.function.BiPredicate<Player, ItemStack> allowed = (owner, held) -> permission.get();
+        register.invoke(plugin, plugin, matches, allowed);
+        player.getInventory().setItemInMainHand(item);
+
+        plugin.service().toggle(player, EquipmentSlot.HAND);
+        assertFalse(plugin.items().enabled(player.getInventory().getItemInMainHand()));
+        assertFalse(plugin.service().setPower(player, true, 10));
+        server.getScheduler().performTicks(6);
+
+        permission.set(true);
+        server.getPluginManager().callEvent(new PlayerInteractEvent(player, Action.RIGHT_CLICK_AIR,
+                player.getInventory().getItemInMainHand(), null, org.bukkit.block.BlockFace.SELF, EquipmentSlot.HAND));
+        server.getScheduler().performTicks(2);
+        var held = player.getInventory().getItemInMainHand();
+        assertTrue(plugin.items().enabled(held));
+        assertEquals(1, plugin.service().beams().activeCount());
+        assertEquals(model, held.getItemMeta().getItemModel());
+        assertEquals(name, held.getItemMeta().displayName());
+        assertEquals("linterna", held.getPersistentDataContainer().get(tag, org.bukkit.persistence.PersistentDataType.STRING));
+
+        permission.set(false);
+        server.getScheduler().performTicks(1);
+        assertFalse(plugin.items().enabled(player.getInventory().getItemInMainHand()));
+        assertEquals(0, plugin.service().beams().activeCount());
     }
 
     @Test void reloadingBeamVisibilityReachesThePackAndKeepsDirectLightPower() throws Exception {

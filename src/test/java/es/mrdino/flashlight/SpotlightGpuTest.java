@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.UnaryOperator;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import javax.imageio.ImageIO;
@@ -43,6 +44,7 @@ class SpotlightGpuTest {
         for(String stage:List.of("vsh","fsh")) {
             String previous=CoreShaderGpuTest.source(Path.of("src/test/resources/scene/spotlight-1.8.2."+stage),imports);
             String current=CoreShaderGpuTest.source(PACK.resolve("assets/flashlight/shaders/post/spotlight."+stage));
+            previous=previous.replaceFirst("(?m)^bool flControlTexel\\(vec4 texel\\) \\{[^}]*}\\R","");
             if(stage.equals("fsh")) {
                 // Composition has its own temporal regression. Keep its correction
                 // separate from the expensive transport, cone, depth and shadow work.
@@ -52,6 +54,16 @@ class SpotlightGpuTest {
             }
             assertEquals(previous,current,"The default kernel must retain the cached shadow path");
         }
+    }
+
+    @Test void controllerModelsKeepTheirDataOutOfTheWorldRender() throws Exception {
+        assertTrue(glfwInit()); glfwDefaultWindowHints(); glfwWindowHint(GLFW_VISIBLE,GLFW_FALSE);
+        glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR,3); glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR,3);
+        long window=glfwCreateWindow(192,192,"Private control sprites",0,0); assertNotEquals(0,window);
+        try {
+            glfwMakeContextCurrent(window); GL.createCapabilities();
+            try(var gpu=new Pipeline(192,192)) { gpu.privateControllersInFilteredAtlas(); }
+        } finally { GL.setCapabilities(null); glfwDestroyWindow(window); glfwTerminate(); }
     }
 
     @Test void clipsTexturedMobsAndPlayersToTheConeWithoutAnEmitterAtTheirPosition() throws Exception {
@@ -172,7 +184,7 @@ class SpotlightGpuTest {
             localLeft=image(ImageIO.read(PACK.resolve("assets/flashlight/textures/item/beam/entity_control_left.png").toFile()));
             shadowMarker=image(ImageIO.read(PACK.resolve("assets/flashlight/textures/item/beam/shadow_control.png").toFile()));
             var disabledGlare=ImageIO.read(PACK.resolve("assets/flashlight/textures/item/beam/entity_control.png").toFile());
-            for(int y=4;y<12;y++) for(int x=4;x<12;x++) disabledGlare.setRGB(x,y,0xff000c00);
+            for(int y=4;y<12;y++) for(int x=4;x<12;x++) disabledGlare.setRGB(x,y,0x01000c00);
             noGlare=image(disabledGlare); controllerMarker=marker;
             white=solid(255,255,255,255); overlay=solid(0,0,0,255); ambient=solid(9,9,9,255); wall=solid(125,118,108,255);
             copper=solid(204,64,15,255);
@@ -187,6 +199,9 @@ class SpotlightGpuTest {
             return program(vertex,fragment,cutout,150);
         }
         int program(String vertex,String fragment,boolean cutout,int version) throws Exception {
+            return program(vertex,fragment,cutout,version,UnaryOperator.identity());
+        }
+        int program(String vertex,String fragment,boolean cutout,int version,UnaryOperator<String> preprocess) throws Exception {
             int program=glCreateProgram(); programs.add(program);
             for(String path:List.of(vertex,fragment)) {
                 String pinned=path.contains("spotlight-1.8.1") ? "1.8.1" : path.contains("spotlight-1.8.2") ? "1.8.2" : null;
@@ -196,7 +211,7 @@ class SpotlightGpuTest {
                 if(cutout) source=source.replace("#version 150","#version 150\n#define ALPHA_CUTOUT 0.1");
                 if(version!=150) source=source.replace("#version 150","#version "+version);
                 int shader=glCreateShader(path.endsWith(".vsh") ? GL_VERTEX_SHADER : GL_FRAGMENT_SHADER);
-                glShaderSource(shader,source); glCompileShader(shader);
+                glShaderSource(shader,preprocess.apply(source)); glCompileShader(shader);
                 assertEquals(GL_TRUE,glGetShaderi(shader,GL_COMPILE_STATUS),path+": "+glGetShaderInfoLog(shader));
                 glAttachShader(program,shader); glDeleteShader(shader);
             }
@@ -238,19 +253,26 @@ class SpotlightGpuTest {
         void scene(String skin,float foregroundHalfWidth) throws Exception {
             clear(outlines);
             clear(scene); glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL); glDisable(GL_BLEND); glDisable(GL_CULL_FACE);
-            glUseProgram(entity); matrices(entity,projection); bind(entity,"Sampler0",0,wall); bind(entity,"Sampler1",1,overlay); bind(entity,"Sampler2",2,ambient);
-            glUniform4f(glGetUniformLocation(entity,"ColorModulator"),1,1,1,1);
-            glUniform1f(glGetUniformLocation(entity,"FogStart"),100); glUniform1f(glGetUniformLocation(entity,"FogEnd"),128);
-            glUniform1i(glGetUniformLocation(entity,"FogShape"),0);
-            glUniform3f(glGetUniformLocation(entity,"Light0_Direction"),0,1,0); glUniform3f(glGetUniformLocation(entity,"Light1_Direction"),0,1,0);
-            constant(entity,"Color",1,1,1,1); constant(entity,"Normal",0,1,0,0);
-            int uv2=glGetAttribLocation(entity,"UV2"); if(uv2>=0) glVertexAttribI2i(uv2,0,0);
+            normalEntity(entity,wall);
             quad(entity,new float[]{-10,6,-8,-10,-6,-8,10,-6,-8,10,6,-8},new float[]{0,0,0,1,1,1,1,0});
             BufferedImage image=ImageIO.read(Path.of("src/test/resources/scene/"+skin+".png").toFile()); int texture=image(image);
             bind(entity,"Sampler0",0,texture);
             bind(entity,"Sampler2",2,ambient);
             float u0=8f/image.getWidth(),v0=8f/image.getHeight(),u1=16f/image.getWidth(),v1=16f/image.getHeight();
             quad(entity,new float[]{-foregroundHalfWidth,1,-4,-foregroundHalfWidth,-1,-4,foregroundHalfWidth,-1,-4,foregroundHalfWidth,1,-4},new float[]{u0,v0,u0,v1,u1,v1,u1,v0});
+        }
+        void normalEntity(int program,int texture) {
+            glUseProgram(program); matrices(program,projection);
+            bind(program,"Sampler0",0,texture); bind(program,"Sampler1",1,overlay); bind(program,"Sampler2",2,ambient);
+            glUniform4f(glGetUniformLocation(program,"ColorModulator"),1,1,1,1);
+            glUniform1f(glGetUniformLocation(program,"FogStart"),100);
+            glUniform1f(glGetUniformLocation(program,"FogEnd"),128);
+            glUniform1i(glGetUniformLocation(program,"FogShape"),0);
+            glUniform3f(glGetUniformLocation(program,"Light0_Direction"),0,1,0);
+            glUniform3f(glGetUniformLocation(program,"Light1_Direction"),0,1,0);
+            constant(program,"Color",1,1,1,1); constant(program,"Normal",0,1,0,0);
+            int uv2=glGetAttribLocation(program,"UV2");
+            if(uv2>=0) glVertexAttribI2i(uv2,0,0);
         }
         void controller(double power,Vector3f axis) {
             controller(power,axis,0);
@@ -470,6 +492,73 @@ class SpotlightGpuTest {
             glBindFramebuffer(GL_FRAMEBUFFER,scene.framebuffer); glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL);
             glUseProgram(entity); bind(entity,"Sampler0",0,marker);
             quad(entity,new float[]{-1,1,-2,-1,-1,-2,1,-1,-2,1,1,-2},new float[]{0,0,0,1,1,1,1,0});
+        }
+        void privateControllersInFilteredAtlas() throws Exception {
+            String itemShader="assets/minecraft/shaders/core/rendertype_item_entity_translucent_cull";
+            int nativeItem=program(itemShader+".vsh",itemShader+".fsh",false,150,
+                    source->source.replace("    if (flashlightFragment(fragColor)) return;\n",""));
+            int atlasSize=512;
+            var atlasImage=new BufferedImage(atlasSize,atlasSize,BufferedImage.TYPE_INT_ARGB);
+            var background=atlasImage.createGraphics();
+            background.setColor(java.awt.Color.WHITE);
+            background.fillRect(0,0,atlasSize,atlasSize);
+            background.dispose();
+            var names=List.of("entity_control","entity_control_right","entity_control_left","shadow_control");
+            var sprites=new ArrayList<BufferedImage>();
+            for(int index=0;index<names.size();index++) {
+                var sprite=ImageIO.read(PACK.resolve("assets/flashlight/textures/item/beam/"+names.get(index)+".png").toFile());
+                sprites.add(sprite);
+                atlasImage.setRGB(16+index*32,16,16,16,sprite.getRGB(0,0,16,16,null,0,16),0,16);
+            }
+            int atlas=image(atlasImage);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+
+            scene("steve");
+            ByteBuffer original=pixels(scene);
+            float[] originalDepth=depth(scene);
+            float[] positions={-1,1,-2,-1,-1,-2,1,-1,-2,1,1,-2};
+            for(int index=0;index<names.size();index++) {
+                String name=names.get(index);
+                var model=JsonParser.parseString(Files.readString(PACK.resolve("assets/flashlight/models/beam/"+name+".json")))
+                        .getAsJsonObject();
+                var modelUv=model.getAsJsonArray("elements").get(0).getAsJsonObject()
+                        .getAsJsonObject("faces").getAsJsonObject("south").getAsJsonArray("uv");
+                float[] uvBounds=new float[4];
+                for(int corner=0;corner<uvBounds.length;corner++) {
+                    float texel=modelUv.get(corner).getAsFloat();
+                    float center=(texel+modelUv.get((corner+2)%4).getAsFloat())*.5f;
+                    texel+=(center-texel)*4f/atlasSize;
+                    int spriteOrigin=corner%2==0 ? 16+index*32 : 16;
+                    uvBounds[corner]=(spriteOrigin+texel)/atlasSize;
+                }
+                float[] uv={uvBounds[0],uvBounds[1],uvBounds[0],uvBounds[3],uvBounds[2],uvBounds[3],uvBounds[2],uvBounds[1]};
+
+                glBindFramebuffer(GL_FRAMEBUFFER,scene.framebuffer);
+                glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL);
+                normalEntity(nativeItem,atlas);
+                quad(nativeItem,positions,uv);
+                assertBuffer(original,pixels(scene),name+" remains invisible with the normal item alpha test");
+                assertArrayEquals(originalDepth,depth(scene),name+" cannot overwrite the player's depth");
+
+                clear(data);
+                glDisable(GL_DEPTH_TEST);
+                glUseProgram(outline); matrices(outline,projection); bind(outline,"Sampler0",0,atlas);
+                glUniform2f(glGetUniformLocation(outline,"ScreenSize"),W,H);
+                glUniform4f(glGetUniformLocation(outline,"ColorModulator"),1,1,1,1);
+                constant(outline,"Color",0,0,0,1);
+                quad(outline,positions,uv);
+                ByteBuffer encoded=pixels(data);
+                int row=name.equals("shadow_control") ? 129 : 1;
+                int header=row*W*4;
+                assertEquals(row==129 ? 83 : 70,encoded.get(header)&255,name+" keeps its outline data header");
+                assertEquals(1,encoded.get(header+3)&255,name+" keeps the encoded header alpha");
+                int parameters=(row*W+26)*4;
+                int glare=sprites.get(index).getRGB(8,8);
+                assertEquals((glare>>>16)&255,encoded.get(parameters)&255,name+" retains glare strength");
+                assertEquals((glare>>>8)&255,encoded.get(parameters+1)&255,name+" retains glare reach");
+                assertEquals(index==1 || index==2 ? 255 : 0,encoded.get(parameters+2)&255,name+" retains camera tracking");
+            }
         }
         void air() throws Exception {
             clear(outlines); clear(scene); ByteBuffer off=pixels(scene);

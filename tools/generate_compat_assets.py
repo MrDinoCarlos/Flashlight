@@ -6,10 +6,11 @@ and do not download a Minecraft client. The original 1.21.4 pack stays the base.
 import json
 from pathlib import Path
 import re
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT / "resource-pack"
-PROFILES = ["1.21.5", "1.21.6", "1.21.9", "26.1", "26.2", "26.3"]
+PROFILES = ["1.21.5", "1.21.6", "1.21.9", "26.1", "26.2", "26.3", "26.4"]
 MAIN = re.compile(r"void\s+main\s*\(\s*\)\s*\{")
 DECLARATION = re.compile(r"^(flat\s+)?(in|out)\s+(\w+)\s+(\w+)(?:\[(\d+)\])?\s*;", re.M)
 
@@ -45,12 +46,12 @@ def modern_source(source, explicit):
 
 
 def main():
-    for version in PROFILES:
+    for version in (sys.argv[1:] or PROFILES):
         reference = ROOT / "build/minecraft-assets" / version
         output = ROOT / "resource-pack-compat" / version
         modern = version != "1.21.5"
         triangle = version not in ("1.21.5", "1.21.6")
-        explicit = version == "26.3"
+        explicit = version in ("26.3", "26.4")
         directive = "#include" if explicit else "#moj_import"
         include = lambda name: f"{directive} <minecraft:{name}.glsl>\n"
 

@@ -16,7 +16,7 @@ import urllib.request
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSIONS = [f"1.21.{n}" for n in range(4, 12)] + ["26.1.1", "26.1.2", "26.2", "26.3"]
+VERSIONS = [f"1.21.{n}" for n in range(4, 12)] + ["26.1.1", "26.1.2", "26.2", "26.3", "26.4", "26.4.1"]
 
 
 def download(url):

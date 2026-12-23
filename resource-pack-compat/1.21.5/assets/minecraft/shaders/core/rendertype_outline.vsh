@@ -1,5 +1,6 @@
 #version 150
 #moj_import <flashlight:spotlight_data.glsl>
+#moj_import <flashlight:control_marker.glsl>
 in vec3 Position;
 in vec4 Color;
 in vec2 UV0;
